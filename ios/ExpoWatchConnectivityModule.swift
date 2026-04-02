@@ -358,7 +358,22 @@ public class ExpoWatchConnectivityModule: Module {
   }
   
   func dispatchFileReceived(url: URL, metadata: [String: Any]?) {
-    var payload: [String: Any] = ["url": url.absoluteString]
+    // Apple's WCSession deletes the received file from Documents/Inbox as soon as the
+    // session(_:didReceive:) delegate method returns. Because sendEvent() dispatches
+    // asynchronously to the JavaScript bridge, the file is already gone by the time
+    // JS processes the event. Copy the file to a persistent location first.
+    let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+    let watchDir = docsDir.appendingPathComponent("watch-received", isDirectory: true)
+    try? FileManager.default.createDirectory(at: watchDir, withIntermediateDirectories: true)
+    let destURL = watchDir.appendingPathComponent(url.lastPathComponent)
+    try? FileManager.default.removeItem(at: destURL)
+    do {
+      try FileManager.default.copyItem(at: url, to: destURL)
+    } catch {
+      NSLog("[ExpoWatchConnectivity] Failed to copy received file: %@", error.localizedDescription)
+    }
+
+    var payload: [String: Any] = ["url": destURL.absoluteString]
     if let metadata = metadata {
       payload["metadata"] = metadata
     }
